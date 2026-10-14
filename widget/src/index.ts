@@ -313,7 +313,10 @@ export function mount(host: HTMLElement, options: PulseOptions = {}): PulseHandl
     center.status.textContent = 'OFFLINE';
     msgEl.hidden = false;
     msgEl.innerHTML = 'The pulse is temporarily unavailable. <button type="button">Retry</button>';
-    msgEl.querySelector('button')!.addEventListener('click', () => void refresh());
+    msgEl.querySelector('button')!.addEventListener('click', () => {
+      msgEl.textContent = 'Retrying…';
+      void refresh();
+    });
   }
 
   // ── drawer ────────────────────────────────────────────────────────────────
@@ -414,11 +417,21 @@ export function mount(host: HTMLElement, options: PulseOptions = {}): PulseHandl
 
   // ── data ──────────────────────────────────────────────────────────────────
   let inflight: Promise<void> | null = null;
+  let retried = false;
   async function refresh(): Promise<void> {
     if (inflight) return inflight;
     inflight = (async () => {
+      // A sleeping (free-tier) server can take ~30-60s to answer the first request
+      const slow = setTimeout(() => {
+        if (data || destroyed) return;
+        msgEl.hidden = false;
+        msgEl.textContent = 'Waking up the pulse… this can take up to a minute.';
+      }, 4000);
       try {
-        const res = await fetch(`${opts.apiBase}/api/v1/pulse?hours=${opts.hours}`, { headers: { Accept: 'application/json' } });
+        const res = await fetch(`${opts.apiBase}/api/v1/pulse?hours=${opts.hours}`, {
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(90_000),
+        });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const next = (await res.json()) as PulseResponse;
         if (destroyed) return;
@@ -430,8 +443,14 @@ export function mount(host: HTMLElement, options: PulseOptions = {}): PulseHandl
         if (current && drawer.classList.contains('on') && !dBody.querySelector('.det')) listView(current);
       } catch (err) {
         console.warn('[AI Pulse] could not load data:', err);
-        if (!data && !destroyed) showError();
+        if (!data && !destroyed) {
+          if (!retried) {
+            retried = true;
+            setTimeout(() => void refresh(), 5000);
+          } else showError();
+        }
       } finally {
+        clearTimeout(slow);
         inflight = null;
       }
     })();

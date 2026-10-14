@@ -46,17 +46,26 @@ npm test                  # unit + API tests
 npm run typecheck
 ```
 
-## Deploy (Render + Supabase)
+## Deploy (Render free plan + Supabase + GitHub Actions)
 
-1. **Supabase.** Create a project. In the SQL Editor, run [supabase/migrations/001_init.sql](supabase/migrations/001_init.sql). Then copy the project URL and the `service_role` key from Settings → API.
-2. **Gemini.** Create an API key at https://aistudio.google.com/apikey.
-3. **Render.** Push this repo to GitHub. In Render, choose New → Blueprint and pick the repo. That creates two services from `render.yaml`:
-   - `ai-pulse-api` (web): fill in `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `ADMIN_PASSWORD` (12+ chars) and `PUBLIC_BASE_URL`.
-   - `ai-pulse-pipeline` (cron, every 4h UTC): enter the same Supabase and Gemini values.
-4. Open `https://<api>/admin`, sign in and click **Check AI model**, then **Run pipeline now**.
-5. Optional: add a custom domain such as `pulse-api.deeppebbletech.in` to the web service.
+Current production setup: the AI Pulse tables (`ai_pulse_*`) live in the **LEW** Supabase project, the API runs on a **free Render** web service, and **GitHub Actions** triggers the pipeline every 4 hours.
 
-**Costs and limits.** The web service should be on a paid instance (Starter). Free instances sleep and make the first page view take around 50 seconds. Each run makes at most `MAX_ANALYSES_PER_RUN` (default 40) Gemini calls, so that's up to 240 a day. Articles are never analysed twice.
+1. **Database.** In the Supabase SQL Editor, run [supabase/migrations/001_init.sql](supabase/migrations/001_init.sql). It's safe to re-run, and every object is prefixed `ai_pulse_`.
+2. **Render.** Go to New → Blueprint, pick this repo, and enter `SUPABASE_SERVICE_ROLE_KEY` (a Supabase *secret* key), `GEMINI_API_KEY` and `ADMIN_PASSWORD` (12+ chars). `CRON_SECRET` and `ADMIN_SESSION_SECRET` are generated automatically.
+3. **GitHub Actions.** Go to repo → Settings → Secrets and variables → Actions:
+   - Secret `CRON_SECRET`: copy it from Render → ai-pulse-api → Environment.
+   - Variable `AI_PULSE_URL`: `https://<service>.onrender.com`.
+
+   Then open Actions → **AI Pulse pipeline** → Run workflow to fill the database the first time.
+4. Open `https://<service>.onrender.com/admin`, sign in and click **Check AI model**.
+
+**Gemini keys.** Google Cloud keys (starting `AQ.`) are sent to Vertex AI automatically. AI Studio keys (`AIza…`) use the Gemini API. You can override this with `GEMINI_BACKEND`.
+
+**Free plan trade-off.** The service sleeps after 15 minutes without traffic. The first visitor after that waits about 30–60s, and the widget shows "Waking up the pulse…" in the meantime. You have two ways to avoid this:
+- Free: a monitor such as UptimeRobot pinging `/health` every 10 minutes. One always-on free service fits within Render's 750 free hours a month.
+- Paid: upgrade the instance to Starter (about $7/month).
+
+**Costs.** Each run makes at most `MAX_ANALYSES_PER_RUN` (default 40) Gemini calls, and articles are never analysed twice. GitHub Actions uses roughly 15 minutes a day of the 2,000 free minutes a month for private repos.
 
 ## Put it on deeppebbletech.in (Next.js)
 
@@ -104,11 +113,12 @@ Sessions are 12-hour signed tokens. Login is rate-limited.
 
 ## Scheduling options
 
-- **Render cron job** (default): `npm run job:pipeline` every 4 hours.
-- **In-process**: `ENABLE_INTERNAL_CRON=true` with `CRON_SCHEDULE`. Use this only on an always-on single instance.
-- **External** (GitHub Actions, cron-job.org…): `POST /api/internal/run` with `Authorization: Bearer $CRON_SECRET`. Add `?wait=true` to wait for the result.
+- **GitHub Actions** (current): `.github/workflows/pipeline.yml` runs every 4 hours and can also be run manually.
+- **External scheduler** (cron-job.org etc.): `POST /api/internal/run` with `Authorization: Bearer $CRON_SECRET`. Add `?wait=true` to wait for the result.
+- **Render cron job** (paid plans): `npm run job:pipeline`.
+- **In-process**: `ENABLE_INTERNAL_CRON=true`. Use this only on an always-on, single, paid instance.
 
-A database lock ensures only one run happens at a time, whichever way it was triggered.
+A database lock ensures only one run happens at a time.
 
 ## Sources
 
