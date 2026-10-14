@@ -2,7 +2,7 @@
 
 A live radar of what's moving in AI, built for **deeppebbletech.in**.
 
-Every 4 hours an agent reads official AI-lab channels, trusted tech press and trending research. It merges duplicate coverage, then has Gemini write a short signal for each story: headline, summary, why it matters, a *Deep Pebble Take*, an impact score and the affected audiences. The site shows these as an animated radar of 8 company orbs. Each orb opens a drawer with the full story.
+Every 4 hours an agent reads official AI-lab channels, trusted tech press and trending research. It merges duplicate coverage, then has Gemini write a short signal for each story: headline, summary, why it matters, a *Deeppebbletech Take*, an impact score and the affected audiences. The site shows these as an animated radar of 8 company orbs. Each orb opens a drawer with the full story.
 
 ```
  RSS / JSON feeds ─► keyword pre-filter ─► skip already-seen ─► de-duplicate ─► Gemini analysis ─► relevance gate ─► Supabase

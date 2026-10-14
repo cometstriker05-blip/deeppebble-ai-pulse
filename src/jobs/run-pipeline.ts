@@ -48,7 +48,7 @@ async function main() {
 }
 
 main()
-  .then((code) => process.exit(code))
+  .then((code) => { process.exitCode = code; })
   .catch((err) => {
     log.error('pipeline job crashed', err);
     process.exit(1);

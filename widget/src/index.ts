@@ -41,7 +41,7 @@ export interface PulseHandle {
 }
 
 const VERSION = '2.0.0';
-const BRAND_TAKE = 'Deep Pebble Take';
+const BRAND_TAKE = 'Deeppebbletech Take';
 const SCRIPT_ORIGIN = (() => {
   try {
     const src = (document.currentScript as HTMLScriptElement | null)?.src;

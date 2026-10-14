@@ -13,4 +13,4 @@ if (!key) {
 }
 const result = await new GeminiAnalyzer(key, model).ping();
 console.log(result.ok ? `OK: ${model} responded (${result.detail ?? ''})` : `FAILED: ${model}: ${result.detail}`);
-process.exit(result.ok ? 0 : 1);
+process.exitCode = result.ok ? 0 : 1;
