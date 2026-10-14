@@ -2,15 +2,16 @@
 -- DeepPebble AI Pulse: database schema (v2)
 -- Run in Supabase Dashboard > SQL Editor. Safe to re-run.
 --
+-- All objects are prefixed ai_pulse_ so this can live safely inside a shared
+-- Supabase project (it currently shares the LEW project).
+--
 -- Access model: only the backend (service-role key) touches these tables.
 -- RLS is enabled with NO anon/authenticated policies, so the public anon key
 -- cannot read or write anything. The website reads data through the API.
 -- ============================================================================
 
-create extension if not exists pgcrypto;
-
 -- ── signals: analysed stories shown on the site ──────────────────────────────
-create table if not exists public.signals (
+create table if not exists public.ai_pulse_signals (
   id               uuid primary key default gen_random_uuid(),
   article_key      text not null unique,
   original_title   text not null,
@@ -37,12 +38,12 @@ create table if not exists public.signals (
   updated_at       timestamptz not null default now()
 );
 
-create index if not exists signals_published_idx on public.signals (published_at desc);
-create index if not exists signals_visible_recent_idx on public.signals (is_pinned desc, published_at desc) where is_hidden = false;
-create index if not exists signals_company_idx on public.signals (company, published_at desc);
+create index if not exists ai_pulse_signals_published_idx on public.ai_pulse_signals (published_at desc);
+create index if not exists ai_pulse_signals_visible_recent_idx on public.ai_pulse_signals (is_pinned desc, published_at desc) where is_hidden = false;
+create index if not exists ai_pulse_signals_company_idx on public.ai_pulse_signals (company, published_at desc);
 
 -- ── processed_articles: every article we've looked at (prevents re-analysis) ─
-create table if not exists public.processed_articles (
+create table if not exists public.ai_pulse_processed_articles (
   article_key      text primary key,
   url              text not null,
   title            text not null,
@@ -50,16 +51,16 @@ create table if not exists public.processed_articles (
   status           text not null check (status in ('saved','rejected','duplicate','failed')),
   attempts         smallint not null default 1,
   last_error       text,
-  signal_id        uuid references public.signals(id) on delete set null,
+  signal_id        uuid references public.ai_pulse_signals(id) on delete set null,
   relevance_score  smallint,
   first_seen_at    timestamptz not null default now(),
   updated_at       timestamptz not null default now()
 );
 
-create index if not exists processed_updated_idx on public.processed_articles (updated_at);
+create index if not exists ai_pulse_processed_updated_idx on public.ai_pulse_processed_articles (updated_at);
 
 -- ── pipeline_runs: run history + cross-instance lock ─────────────────────────
-create table if not exists public.pipeline_runs (
+create table if not exists public.ai_pulse_runs (
   id           uuid primary key default gen_random_uuid(),
   trigger      text not null,
   status       text not null check (status in ('running','succeeded','partial','failed')),
@@ -69,32 +70,32 @@ create table if not exists public.pipeline_runs (
   error        text
 );
 
-create index if not exists pipeline_runs_started_idx on public.pipeline_runs (started_at desc);
+create index if not exists ai_pulse_runs_started_idx on public.ai_pulse_runs (started_at desc);
 -- At most one running pipeline at a time, enforced by the database.
-create unique index if not exists pipeline_runs_single_running on public.pipeline_runs ((true)) where status = 'running';
+create unique index if not exists ai_pulse_runs_single_running on public.ai_pulse_runs ((true)) where status = 'running';
 
 -- ── updated_at triggers ──────────────────────────────────────────────────────
-create or replace function public.set_updated_at() returns trigger
-language plpgsql as $$
+create or replace function public.ai_pulse_set_updated_at() returns trigger
+language plpgsql set search_path = '' as $$
 begin
   new.updated_at = now();
   return new;
 end;
 $$;
 
-drop trigger if exists signals_set_updated_at on public.signals;
-create trigger signals_set_updated_at before update on public.signals
-  for each row execute function public.set_updated_at();
+drop trigger if exists ai_pulse_signals_set_updated_at on public.ai_pulse_signals;
+create trigger ai_pulse_signals_set_updated_at before update on public.ai_pulse_signals
+  for each row execute function public.ai_pulse_set_updated_at();
 
-drop trigger if exists processed_set_updated_at on public.processed_articles;
-create trigger processed_set_updated_at before update on public.processed_articles
-  for each row execute function public.set_updated_at();
+drop trigger if exists ai_pulse_processed_set_updated_at on public.ai_pulse_processed_articles;
+create trigger ai_pulse_processed_set_updated_at before update on public.ai_pulse_processed_articles
+  for each row execute function public.ai_pulse_set_updated_at();
 
 -- ── Row Level Security: lock everything to the service role ──────────────────
-alter table public.signals enable row level security;
-alter table public.processed_articles enable row level security;
-alter table public.pipeline_runs enable row level security;
+alter table public.ai_pulse_signals enable row level security;
+alter table public.ai_pulse_processed_articles enable row level security;
+alter table public.ai_pulse_runs enable row level security;
 
-revoke all on public.signals, public.processed_articles, public.pipeline_runs from anon, authenticated;
+revoke all on public.ai_pulse_signals, public.ai_pulse_processed_articles, public.ai_pulse_runs from anon, authenticated;
 
 select 'AI Pulse schema ready' as status;

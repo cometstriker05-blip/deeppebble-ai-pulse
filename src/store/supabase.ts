@@ -10,6 +10,9 @@ import type {
 
 type Row = Record<string, any>;
 
+/** Table names (prefixed so the schema can share a Supabase project). */
+const T = { signals: 'ai_pulse_signals', processed: 'ai_pulse_processed_articles', runs: 'ai_pulse_runs' } as const;
+
 const toSignal = (r: Row): Signal => ({
   id: r.id,
   articleKey: r.article_key,
@@ -67,7 +70,7 @@ export class SupabaseStore implements Store {
   }
 
   async listSignals(q: SignalQuery) {
-    let query = this.db.from('signals').select('*', { count: 'exact' });
+    let query = this.db.from(T.signals).select('*', { count: 'exact' });
     if (q.onlyHidden) query = query.eq('is_hidden', true);
     else if (!q.includeHidden) query = query.eq('is_hidden', false);
     if (q.sinceHours) query = query.gte('published_at', new Date(Date.now() - q.sinceHours * 3_600_000).toISOString());
@@ -88,14 +91,14 @@ export class SupabaseStore implements Store {
 
   async getSignal(id: string) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-    const { data, error } = await this.db.from('signals').select('*').eq('id', id).maybeSingle();
+    const { data, error } = await this.db.from(T.signals).select('*').eq('id', id).maybeSingle();
     if (error) fail('getSignal', error);
     return data ? toSignal(data) : null;
   }
 
   async insertSignal(n: NewSignal) {
     const { data, error } = await this.db
-      .from('signals')
+      .from(T.signals)
       .insert({
         article_key: n.articleKey,
         original_title: n.originalTitle,
@@ -134,21 +137,21 @@ export class SupabaseStore implements Store {
     }
     if (Object.keys(patch).some((k) => CONTENT_FIELDS.has(k))) row.edited_by_admin = true;
     if (Object.keys(row).length === 0) return this.getSignal(id);
-    const { data, error } = await this.db.from('signals').update(row).eq('id', id).select('*').maybeSingle();
+    const { data, error } = await this.db.from(T.signals).update(row).eq('id', id).select('*').maybeSingle();
     if (error) fail('updateSignal', error);
     return data ? toSignal(data) : null;
   }
 
   async deleteSignal(id: string) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return false;
-    const { data, error } = await this.db.from('signals').delete().eq('id', id).select('id');
+    const { data, error } = await this.db.from(T.signals).delete().eq('id', id).select('id');
     if (error) fail('deleteSignal', error);
     return (data ?? []).length > 0;
   }
 
   async recentStories(sinceHours: number): Promise<RecentStory[]> {
     const { data, error } = await this.db
-      .from('signals')
+      .from(T.signals)
       .select('original_title, headline, company, published_at')
       .gte('published_at', new Date(Date.now() - sinceHours * 3_600_000).toISOString())
       .limit(1000);
@@ -162,7 +165,7 @@ export class SupabaseStore implements Store {
     const out = new Map<string, ProcessedArticle>();
     for (let i = 0; i < keys.length; i += 150) {
       const chunk = keys.slice(i, i + 150);
-      const { data, error } = await this.db.from('processed_articles').select('*').in('article_key', chunk);
+      const { data, error } = await this.db.from(T.processed).select('*').in('article_key', chunk);
       if (error) fail('getProcessed', error);
       for (const r of data ?? []) {
         out.set(r.article_key, {
@@ -176,7 +179,7 @@ export class SupabaseStore implements Store {
 
   async upsertProcessed(rows: ProcessedArticle[]) {
     if (!rows.length) return;
-    const { error } = await this.db.from('processed_articles').upsert(
+    const { error } = await this.db.from(T.processed).upsert(
       rows.map((r) => ({
         article_key: r.articleKey, url: r.url, title: r.title.slice(0, 500), source_id: r.sourceId, status: r.status,
         attempts: r.attempts, last_error: r.lastError?.slice(0, 1000) ?? null, signal_id: r.signalId, relevance_score: r.relevanceScore,
@@ -188,7 +191,7 @@ export class SupabaseStore implements Store {
 
   async pruneProcessed(olderThanDays: number) {
     const cutoff = new Date(Date.now() - olderThanDays * 86_400_000).toISOString();
-    const { data, error } = await this.db.from('processed_articles').delete().lt('updated_at', cutoff).select('article_key');
+    const { data, error } = await this.db.from(T.processed).delete().lt('updated_at', cutoff).select('article_key');
     if (error) fail('pruneProcessed', error);
     return (data ?? []).length;
   }
@@ -196,12 +199,12 @@ export class SupabaseStore implements Store {
   async startRun(trigger: RunTrigger, staleAfterMinutes: number) {
     const staleBefore = new Date(Date.now() - staleAfterMinutes * 60_000).toISOString();
     await this.db
-      .from('pipeline_runs')
+      .from(T.runs)
       .update({ status: 'failed', finished_at: new Date().toISOString(), error: 'Marked stale (process likely crashed)' })
       .eq('status', 'running')
       .lt('started_at', staleBefore);
 
-    const { data, error } = await this.db.from('pipeline_runs').insert({ trigger, status: 'running' }).select('*').single();
+    const { data, error } = await this.db.from(T.runs).insert({ trigger, status: 'running' }).select('*').single();
     if (error) {
       if (error.code === '23505') return null; // another run holds the lock
       fail('startRun', error);
@@ -211,20 +214,20 @@ export class SupabaseStore implements Store {
 
   async finishRun(id: string, status: RunStatus, stats: Record<string, unknown>, error: string | null = null) {
     const { error: e } = await this.db
-      .from('pipeline_runs')
+      .from(T.runs)
       .update({ status, stats, error, finished_at: new Date().toISOString() })
       .eq('id', id);
     if (e) fail('finishRun', e);
   }
 
   async listRuns(limit: number) {
-    const { data, error } = await this.db.from('pipeline_runs').select('*').order('started_at', { ascending: false }).limit(limit);
+    const { data, error } = await this.db.from(T.runs).select('*').order('started_at', { ascending: false }).limit(limit);
     if (error) fail('listRuns', error);
     return (data ?? []).map(toRun);
   }
 
   async ping() {
-    const { error } = await this.db.from('pipeline_runs').select('id', { head: true, count: 'exact' }).limit(1);
+    const { error } = await this.db.from(T.runs).select('id', { head: true, count: 'exact' }).limit(1);
     if (error) fail('Supabase ping', error);
   }
 }
