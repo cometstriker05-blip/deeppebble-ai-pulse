@@ -30,6 +30,7 @@ export class MemoryStore implements Store {
       if (q.onlyHidden && !s.isHidden) return false;
       if (!q.includeHidden && !q.onlyHidden && s.isHidden) return false;
       if (since && Date.parse(s.publishedAt) < since) return false;
+      if (q.minImpact && s.impactScore < q.minImpact && !s.isPinned) return false;
       if (q.company && s.company !== q.company) return false;
       if (q.category && s.category !== q.category) return false;
       if (needle && !`${s.headline} ${s.originalTitle} ${s.sourceName}`.toLowerCase().includes(needle)) return false;

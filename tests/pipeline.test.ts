@@ -69,6 +69,33 @@ describe('pipeline', () => {
     expect(again.started && again.stats.saved).toBe(3);
   });
 
+  it('drops same-story posts whose model-written headlines match', async () => {
+    const store = new MemoryStore();
+    const analyzer: Analyzer = {
+      name: 'same-headline',
+      analyze: async (a) => ({ ...(await new MockAnalyzer().analyze(a)), company: 'google', headline: 'Google DeepMind Introduces Gemini 4 Argon Model' }),
+    };
+    const r = await runPipeline(opts(store, analyzer, { concurrency: 3 }));
+    expect(r.started && r.stats).toMatchObject({ saved: 1, duplicates: 2 });
+  });
+
+  it('drops stories the model flags as the same event as a recent signal', async () => {
+    const store = new MemoryStore();
+    const seen: string[][] = [];
+    const analyzer: Analyzer = {
+      name: 'flags-dupes',
+      analyze: async (a, ctx) => {
+        seen.push(ctx?.recentHeadlines ?? []);
+        const base = await new MockAnalyzer().analyze(a);
+        return { ...base, duplicateOf: ctx?.recentHeadlines?.length ? 1 : 0 };
+      },
+    };
+    const r = await runPipeline(opts(store, analyzer, { concurrency: 1 }));
+    expect(r.started && r.stats).toMatchObject({ saved: 1, duplicates: 2 });
+    expect(seen[0]).toEqual([]);
+    expect(seen[1]).toHaveLength(1);
+  });
+
   it('respects the per-run cap', async () => {
     const store = new MemoryStore();
     const r = await runPipeline(opts(store, new MockAnalyzer(), { maxAnalyses: 1 }));

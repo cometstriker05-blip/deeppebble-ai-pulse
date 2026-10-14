@@ -34,6 +34,8 @@ export interface SignalQuery {
   search?: string;
   includeHidden?: boolean;
   onlyHidden?: boolean;
+  /** Exclude signals below this impact (pinned signals are always included). */
+  minImpact?: number;
   sort?: 'recent' | 'impact';
   limit: number;
   offset?: number;

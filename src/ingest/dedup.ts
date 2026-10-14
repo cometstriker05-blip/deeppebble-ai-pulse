@@ -75,6 +75,19 @@ function isSameStory(a: Indexed, b: Indexed): boolean {
   return false;
 }
 
+/**
+ * Post-analysis check on model-written headlines. Only the strong-similarity rule
+ * applies: headlines share a lot of boilerplate ("Google DeepMind introduces…"),
+ * so the looser same-company rule would merge distinct stories.
+ */
+export function isDuplicateStory(story: StoryRef, pool: StoryRef[]): boolean {
+  const mine = story.titles.map(titleTokens);
+  return pool.some((p) => p.titles.some((t) => {
+    const theirs = titleTokens(t);
+    return mine.some((m) => jaccard(m, theirs) >= STRONG_SIMILARITY);
+  }));
+}
+
 export interface DedupResult {
   kept: RawArticle[];
   duplicates: RawArticle[];

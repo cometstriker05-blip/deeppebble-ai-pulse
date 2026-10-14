@@ -137,10 +137,15 @@ export interface PulseResponse {
   signals: PublicSignal[];
 }
 
-export function pulseStatus(count: number): PulseStatus {
-  if (count <= 5) return 'CALM';
-  if (count <= 12) return 'ACTIVE';
-  if (count <= 20) return 'VERY ACTIVE';
+/** Signals at or above this impact count toward the pulse status. */
+export const NOTABLE_IMPACT_THRESHOLD = 60;
+
+/** Status from the number of notable signals, normalised to a 24h window. */
+export function pulseStatus(notableCount: number, windowHours = 24): PulseStatus {
+  const perDay = (notableCount * 24) / Math.max(1, windowHours);
+  if (perDay <= 3) return 'CALM';
+  if (perDay <= 8) return 'ACTIVE';
+  if (perDay <= 14) return 'VERY ACTIVE';
   return 'SURGING';
 }
 

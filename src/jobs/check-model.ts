@@ -3,14 +3,15 @@
  */
 
 import 'dotenv/config';
+import { loadConfig } from '../config.js';
 import { GeminiAnalyzer } from '../ingest/analyzer.js';
 
-const key = process.env.GEMINI_API_KEY;
-const model = process.env.GEMINI_MODEL || 'gemini-flash-latest';
-if (!key) {
+const config = loadConfig(process.env, 'job');
+if (!config.GEMINI_API_KEY) {
   console.error('GEMINI_API_KEY is not set.');
   process.exit(1);
 }
-const result = await new GeminiAnalyzer(key, model).ping();
-console.log(result.ok ? `OK: ${model} responded (${result.detail ?? ''})` : `FAILED: ${model}: ${result.detail}`);
+const analyzer = new GeminiAnalyzer(config.GEMINI_API_KEY, config.GEMINI_MODEL, config.GEMINI_BACKEND);
+const result = await analyzer.ping();
+console.log(result.ok ? `OK: ${analyzer.name} responded (${result.detail ?? ''})` : `FAILED: ${analyzer.name}: ${result.detail}`);
 process.exitCode = result.ok ? 0 : 1;

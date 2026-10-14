@@ -25,7 +25,7 @@ export interface AppContext {
 }
 
 export function createAnalyzer(config: Config): Analyzer {
-  if (config.GEMINI_API_KEY) return new GeminiAnalyzer(config.GEMINI_API_KEY, config.GEMINI_MODEL);
+  if (config.GEMINI_API_KEY) return new GeminiAnalyzer(config.GEMINI_API_KEY, config.GEMINI_MODEL, config.GEMINI_BACKEND);
   log.warn('GEMINI_API_KEY not set: using the offline mock analyzer (placeholder text).');
   return new MockAnalyzer();
 }

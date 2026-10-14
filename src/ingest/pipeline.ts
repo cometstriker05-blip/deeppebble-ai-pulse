@@ -14,7 +14,7 @@ import type { ProcessedArticle, RunStatus, RunTrigger } from '../store/types.js'
 import type { RawArticle } from './article.js';
 import { fetchAllSources, type FetchFn, type SourceResult } from './fetcher.js';
 import { keywordFilter } from './filter.js';
-import { deduplicate } from './dedup.js';
+import { deduplicate, isDuplicateStory, type StoryRef } from './dedup.js';
 import { QuotaExceededError, type Analyzer } from './analyzer.js';
 import { log } from '../logger.js';
 
@@ -22,6 +22,7 @@ export const MAX_ATTEMPTS = 3;
 const RUN_STALE_MINUTES = 45;
 const DEDUP_LOOKBACK_HOURS = 96;
 const PROCESSED_RETENTION_DAYS = 30;
+const RECENT_HEADLINES_FOR_MODEL = 60;
 
 export interface PipelineOptions {
   store: Store;
@@ -149,20 +150,37 @@ export async function runPipeline(opts: PipelineOptions): Promise<PipelineOutcom
       .slice(0, opts.maxAnalyses);
     stats.deferredByCap = kept.length - queue.length;
 
-    // 6. Analyse + save
+    // 6. Analyse + save. Model-written headlines normalise wording, so a second
+    //    dedup pass on them catches same-story posts the raw titles missed.
+    const savedStories: StoryRef[] = recent.map((r) => ({
+      titles: [r.headline], company: r.company, publishedAt: new Date(r.publishedAt),
+    }));
     await mapLimit(
       queue,
       opts.concurrency,
       async (a) => {
         const prev = known.get(a.key);
         try {
-          const analysis = await analyzer.analyze(a);
+          // Most recent first, capped to keep the prompt small
+          const recentHeadlines = savedStories.slice(-RECENT_HEADLINES_FOR_MODEL).reverse().map((s) => s.titles[0]!);
+          const { duplicateOf, ...analysis } = await analyzer.analyze(a, { recentHeadlines });
           stats.analyzed++;
           if (analysis.relevanceScore < opts.minRelevance) {
             stats.rejectedByRelevance++;
             pending.push(record(a, 'rejected', prev, { relevanceScore: analysis.relevanceScore }));
             return;
           }
+          const story: StoryRef = { titles: [analysis.headline], company: analysis.company, publishedAt: a.publishedAt };
+          if (duplicateOf > 0 || isDuplicateStory(story, savedStories)) {
+            stats.duplicates++;
+            pending.push(record(a, 'duplicate', prev, { relevanceScore: analysis.relevanceScore }));
+            log.info('duplicate story after analysis', {
+              headline: analysis.headline,
+              of: duplicateOf > 0 ? recentHeadlines[duplicateOf - 1] : 'headline match',
+            });
+            return;
+          }
+          savedStories.push(story); // claim synchronously, before awaiting the insert
           const saved = await store.insertSignal({
             articleKey: a.key,
             originalTitle: a.title,

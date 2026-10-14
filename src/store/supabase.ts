@@ -74,6 +74,7 @@ export class SupabaseStore implements Store {
     if (q.onlyHidden) query = query.eq('is_hidden', true);
     else if (!q.includeHidden) query = query.eq('is_hidden', false);
     if (q.sinceHours) query = query.gte('published_at', new Date(Date.now() - q.sinceHours * 3_600_000).toISOString());
+    if (q.minImpact) query = query.or(`impact_score.gte.${Math.round(q.minImpact)},is_pinned.eq.true`);
     if (q.company) query = query.eq('company', q.company);
     if (q.category) query = query.eq('category', q.category);
     if (q.search) {

@@ -29,7 +29,7 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
-        value: gemini-flash-latest
+        value: gemini-3.8-flash
       - key: ALLOWED_ORIGINS
         value: https://deeppebbletech.in,https://www.deeppebbletech.in
       - key: PUBLIC_BASE_URL
@@ -65,7 +65,7 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
-        value: gemini-flash-latest
+        value: gemini-3.8-flash
       - key: MAX_ANALYSES_PER_RUN
         value: "40"
       - key: MIN_RELEVANCE_SCORE

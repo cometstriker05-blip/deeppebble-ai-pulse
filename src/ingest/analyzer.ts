@@ -7,7 +7,7 @@
  * - MockAnalyzer: deterministic, offline. Used for local dev without a key and in tests.
  */
 
-import { GoogleGenAI, ApiError } from '@google/genai';
+import { GoogleGenAI, ApiError, FinishReason, ThinkingLevel } from '@google/genai';
 import { z } from 'zod';
 import {
   AUDIENCES, CATEGORIES, MAJOR_IMPACT_THRESHOLD, MODEL_COMPANY_MAP, TRENDS,
@@ -30,11 +30,18 @@ export interface Analysis {
   trend: Trend;
   audiences: Audience[];
   isMajor: boolean;
+  /** 1-based index into AnalyzeContext.recentHeadlines when this is the same news event; 0 otherwise. */
+  duplicateOf: number;
+}
+
+export interface AnalyzeContext {
+  /** Headlines of recently published signals, for semantic duplicate detection. */
+  recentHeadlines?: string[];
 }
 
 export interface Analyzer {
   readonly name: string;
-  analyze(article: RawArticle): Promise<Analysis>;
+  analyze(article: RawArticle, ctx?: AnalyzeContext): Promise<Analysis>;
 }
 
 /** Thrown when the provider says we're out of quota; the pipeline stops analysing. */
@@ -58,8 +65,9 @@ export const RESPONSE_JSON_SCHEMA = {
     relevanceScore: { type: 'integer', minimum: 0, maximum: 100 },
     trend: { type: 'string', enum: [...TRENDS] },
     audiences: { type: 'array', items: { type: 'string', enum: [...AUDIENCES] }, minItems: 1, maxItems: 4 },
+    duplicateOf: { type: 'integer', minimum: 0, description: 'Number of the recent signal reporting the SAME news event, or 0' },
   },
-  required: ['headline', 'summary', 'whyItMatters', 'take', 'company', 'category', 'impactScore', 'relevanceScore', 'trend', 'audiences'],
+  required: ['headline', 'summary', 'whyItMatters', 'take', 'company', 'category', 'impactScore', 'relevanceScore', 'trend', 'audiences', 'duplicateOf'],
 } as const;
 
 const rawSchema = z.object({
@@ -73,12 +81,13 @@ const rawSchema = z.object({
   relevanceScore: z.coerce.number(),
   trend: z.string(),
   audiences: z.array(z.string()).default([]),
+  duplicateOf: z.coerce.number().int().default(0),
 });
 
 const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
 
 /** Validate + normalise whatever the model returned. Throws on unusable output. */
-export function normalizeAnalysis(input: unknown, fallbackCompany: CompanyId): Analysis {
+export function normalizeAnalysis(input: unknown, fallbackCompany: CompanyId, recentCount = 0): Analysis {
   const r = rawSchema.parse(input);
   const impactScore = clamp(r.impactScore);
   const company = MODEL_COMPANY_MAP[r.company] ?? fallbackCompany;
@@ -98,6 +107,7 @@ export function normalizeAnalysis(input: unknown, fallbackCompany: CompanyId): A
     trend,
     audiences: audiences.length ? audiences : ['Developers'],
     isMajor: impactScore >= MAJOR_IMPACT_THRESHOLD,
+    duplicateOf: r.duplicateOf >= 1 && r.duplicateOf <= recentCount ? r.duplicateOf : 0,
   };
 }
 
@@ -111,15 +121,33 @@ Rules:
 - "company" is the organisation the story is primarily ABOUT (not the publisher).
   Use "Research / Open Source" for academic papers, open-source projects and Hugging Face.
   Use "Other" for any other company (xAI, Mistral, Apple, Amazon, startups...) or industry-wide stories.
-- impactScore reflects real significance for the AI industry:
-  0-30 routine/minor, 31-50 worth watching, 51-70 important, 71-89 major, 90-100 industry-changing (rare).
-  Product marketing, tutorials, customer stories and event recaps rarely exceed 40.
+- impactScore reflects real significance for the AI industry as a whole. Calibrate against these anchors:
+  90-100 industry-changing (rare): a new frontier model generation that clearly sets a new state of the art,
+         landmark AI law enacted, a deal or event that reshapes the market (e.g. $10B+).
+  75-89  major: flagship model or product launch from a major lab (a new GPT / Gemini / Claude / Llama version),
+         $1B+ funding or acquisition, major government AI policy action, major safety incident.
+  55-74  important: notable model updates or new capabilities, significant research with broad implications,
+         large strategic partnerships, important open-weight releases.
+  35-54  worth watching: smaller launches and features, regional expansion, enterprise deployments,
+         partnerships, niche or incremental research.
+  0-34   routine: customer case studies, tutorials, event recaps, hiring, marketing.
+  Judge the substance of the news, not the tone of the article.
 - relevanceScore is how much the story is about AI/ML (0-100). Non-AI stories must score below 40.
 - trend: "up" = accelerating momentum, "stable" = incremental, "watch" = uncertain or risky.
-- The take must add analysis, not repeat the summary.`;
+- The take must add analysis, not repeat the summary.
+- duplicateOf: if <recent_signals> lists a signal about the SAME news event (same announcement, launch,
+  incident or paper, even if worded differently), return its number. Different events on the same topic
+  are NOT duplicates. Otherwise return 0.`;
 
-export function buildPrompt(a: RawArticle): string {
-  return `<article>
+export function buildPrompt(a: RawArticle, recentHeadlines: string[] = []): string {
+  const recent = recentHeadlines.length
+    ? recentHeadlines.map((h, i) => `${i + 1}. ${h}`).join('\n')
+    : '(none)';
+  return `<recent_signals>
+${recent}
+</recent_signals>
+
+<article>
 Title: ${a.title}
 Source: ${a.sourceName}
 Published: ${a.publishedAt.toISOString()}
@@ -133,41 +161,56 @@ Return the signal JSON for this article.`;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+export type GeminiBackend = 'auto' | 'gemini-api' | 'vertex';
+
+/** Google Cloud API keys ("AQ." prefix) only work against Vertex AI; AI Studio keys ("AIza") use the Gemini API. */
+export function useVertex(apiKey: string, backend: GeminiBackend = 'auto'): boolean {
+  return backend === 'vertex' || (backend === 'auto' && apiKey.startsWith('AQ.'));
+}
+
 export class GeminiAnalyzer implements Analyzer {
   readonly name: string;
   private ai: GoogleGenAI;
 
-  constructor(apiKey: string, private model: string) {
-    this.ai = new GoogleGenAI({ apiKey });
-    this.name = `gemini:${model}`;
+  constructor(apiKey: string, private model: string, backend: GeminiBackend = 'auto') {
+    const vertex = useVertex(apiKey, backend);
+    this.ai = new GoogleGenAI(vertex ? { vertexai: true, apiKey } : { apiKey });
+    this.name = `${vertex ? 'vertex' : 'gemini'}:${model}`;
   }
 
-  private async callOnce(article: RawArticle): Promise<unknown> {
+  private async callOnce(article: RawArticle, recent: string[]): Promise<unknown> {
     const res = await this.ai.models.generateContent({
       model: this.model,
-      contents: buildPrompt(article),
+      contents: buildPrompt(article, recent),
       config: {
         systemInstruction: SYSTEM_INSTRUCTION,
         responseMimeType: 'application/json',
         responseJsonSchema: RESPONSE_JSON_SCHEMA,
         temperature: 0.2,
-        maxOutputTokens: 2048,
-        abortSignal: AbortSignal.timeout(60_000),
+        // Thinking tokens count against maxOutputTokens on Gemini 3.x; keep thinking
+        // light and leave ample room so the JSON is never truncated.
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        maxOutputTokens: 8192,
+        abortSignal: AbortSignal.timeout(90_000),
       },
     });
+    if (res.candidates?.[0]?.finishReason === FinishReason.MAX_TOKENS) {
+      throw new Error('Gemini response truncated (MAX_TOKENS)');
+    }
     const text = res.text?.trim();
     if (!text) throw new Error('Empty response from Gemini');
     const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
     return JSON.parse(fence ? fence[1]!.trim() : text);
   }
 
-  async analyze(article: RawArticle): Promise<Analysis> {
+  async analyze(article: RawArticle, ctx: AnalyzeContext = {}): Promise<Analysis> {
+    const recent = ctx.recentHeadlines ?? [];
     const backoff = [0, 4_000, 15_000];
     let lastErr: unknown;
     for (const wait of backoff) {
       if (wait) await sleep(wait);
       try {
-        return normalizeAnalysis(await this.callOnce(article), article.company);
+        return normalizeAnalysis(await this.callOnce(article, recent), article.company, recent.length);
       } catch (err) {
         lastErr = err;
         if (err instanceof ApiError) {
@@ -216,6 +259,7 @@ export class MockAnalyzer implements Analyzer {
         relevanceScore: isLikelyAI(a) || a.priority < 3 ? 85 : 50,
         trend: impact > 75 ? 'up' : 'stable',
         audiences: ['Developers', 'Enterprises'],
+        duplicateOf: 0,
       },
       a.company
     );

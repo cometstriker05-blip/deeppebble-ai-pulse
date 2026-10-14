@@ -34,6 +34,20 @@ describe('public API', () => {
     expect(r.body.signals[0]).not.toHaveProperty('relevanceScore');
   });
 
+  it('hides low-impact signals publicly unless pinned', async () => {
+    const store = new MemoryStore();
+    await seedSampleSignals(store);
+    const c = await createContext(testConfig({ MIN_PUBLIC_IMPACT: '70' }), { store, analyzer: new MockAnalyzer(), sources: [] });
+    const a = createApp(c);
+    const r = await request(a).get('/api/v1/pulse');
+    expect(r.body.signals.every((s: { impact: number }) => s.impact >= 70)).toBe(true);
+    const low = (await store.listSignals({ limit: 50 })).items.find((s) => s.impactScore < 70)!;
+    await store.updateSignal(low.id, { isPinned: true });
+    c.notifyDataChanged();
+    const after = await request(a).get('/api/v1/pulse');
+    expect(after.body.signals[0].id).toBe(low.id);
+  });
+
   it('validates query params', async () => {
     expect((await request(app).get('/api/v1/pulse?hours=9999')).status).toBe(400);
     expect((await request(app).get('/api/v1/signals?company=apple')).status).toBe(400);

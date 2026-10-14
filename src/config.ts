@@ -39,11 +39,15 @@ const schema = z.object({
   SEED_SAMPLE_DATA: bool,
 
   GEMINI_API_KEY: z.string().optional(),
-  GEMINI_MODEL: z.string().default('gemini-flash-latest'),
+  GEMINI_MODEL: z.string().default('gemini-3.8-flash'),
+  /** auto: Google Cloud keys ("AQ.") use Vertex AI, AI Studio keys ("AIza") use the Gemini API. */
+  GEMINI_BACKEND: z.enum(['auto', 'gemini-api', 'vertex']).default('auto'),
   GEMINI_CONCURRENCY: int(2, 1, 8),
 
   MAX_ANALYSES_PER_RUN: int(40, 1, 500),
   MIN_RELEVANCE_SCORE: int(65, 0, 100),
+  /** Signals below this impact are stored (visible in admin) but not shown publicly, unless pinned. */
+  MIN_PUBLIC_IMPACT: int(45, 0, 100),
   MAX_ARTICLE_AGE_HOURS: int(48, 1, 24 * 14),
 
   ENABLE_INTERNAL_CRON: bool,
