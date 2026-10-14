@@ -1,36 +1,46 @@
 {
-  "name": "dpt-news",
-  "version": "1.0.0",
-  "description": "DeepPebble AI Pulse — Backend automation agent",
-  "main": "dist/server.js",
-  "scripts": {
-    "dev": "tsx watch src/server.ts",
-    "build": "tsc",
-    "start": "node dist/server.js",
-    "ai-pulse:test": "tsx src/test-run.ts",
-    "typecheck": "tsc --noEmit"
+  "name": "deeppebble-ai-pulse",
+  "version": "2.0.0",
+  "private": true,
+  "description": "DeepPebble AI Pulse: AI-industry news agent (ingest, Gemini analysis, API, embeddable widget, admin)",
+  "type": "module",
+  "engines": {
+    "node": ">=20.11"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=.env src/server.ts",
+    "dev:widget": "node scripts/build.mjs --widget-only --watch",
+    "build": "node scripts/build.mjs",
+    "start": "node dist/server.js",
+    "job:pipeline": "node dist/jobs/run-pipeline.js",
+    "pipeline:once": "tsx --env-file-if-exists=.env src/jobs/run-pipeline.ts",
+    "check:model": "tsx --env-file-if-exists=.env src/jobs/check-model.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "license": "UNLICENSED",
   "dependencies": {
-    "@google/generative-ai": "^0.24.1",
+    "@google/genai": "^2.29.1",
     "@supabase/supabase-js": "^2.117.3",
-    "axios": "^1.20.0",
     "cors": "^2.8.6",
-    "dotenv": "^18.0.6",
-    "express": "^5.2.1",
+    "dotenv": "^18.0.8",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.1",
+    "helmet": "^8.3.0",
     "node-cron": "^4.6.0",
-    "rss-parser": "^3.13.0"
+    "rss-parser": "^3.13.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
-    "@types/node": "^26.6.4",
-    "@types/node-cron": "^3.0.11",
-    "ts-node": "^10.9.2",
+    "@types/node": "^26.6.5",
+    "@types/supertest": "^7.2.1",
+    "esbuild": "^0.28.2",
+    "supertest": "^7.3.1",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.4"
   }
 }

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>AI Pulse Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<main id="login" class="login" hidden>
+  <form id="loginForm" class="card">
+    <div class="brand"><span class="mark">D</span>AI Pulse Admin</div>
+    <label for="pw">Password</label>
+    <input id="pw" type="password" autocomplete="current-password" required autofocus>
+    <button class="primary" type="submit">Sign in</button>
+    <p class="err" id="loginErr" role="alert"></p>
+  </form>
+</main>
+
+<div id="app" hidden>
+  <header class="top">
+    <div class="brand"><span class="mark">D</span>AI Pulse Admin</div>
+    <div class="info" id="info"></div>
+    <div class="actions">
+      <button id="runBtn" class="primary" type="button">Run pipeline now</button>
+      <button id="modelBtn" type="button">Check AI model</button>
+      <a href="/" target="_blank" rel="noopener">View widget</a>
+      <button id="logoutBtn" type="button">Sign out</button>
+    </div>
+  </header>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="signals" aria-selected="true">Signals</button>
+    <button role="tab" data-tab="runs" aria-selected="false">Runs</button>
+    <button role="tab" data-tab="sources" aria-selected="false">Sources</button>
+  </nav>
+
+  <section id="tab-signals" class="panel">
+    <div class="filters">
+      <input id="q" type="search" placeholder="Search headline or source…">
+      <select id="fStatus"><option value="all">All</option><option value="visible">Visible</option><option value="hidden">Hidden</option></select>
+      <select id="fCompany"><option value="">All companies</option></select>
+      <span class="count" id="sigCount"></span>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Signal</th><th>Company</th><th>Impact</th><th>Published</th><th>Pinned</th><th>Visible</th><th></th></tr></thead>
+        <tbody id="sigRows"></tbody>
+      </table>
+    </div>
+    <div class="pager"><button id="prev" type="button">← Newer</button><span id="pageInfo"></span><button id="next" type="button">Older →</button></div>
+  </section>
+
+  <section id="tab-runs" class="panel" hidden>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Started</th><th>Trigger</th><th>Status</th><th>Duration</th><th>Fetched</th><th>Analysed</th><th>Saved</th><th>Notes</th></tr></thead>
+        <tbody id="runRows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="tab-sources" class="panel" hidden>
+    <p class="hint" id="srcHint"></p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Source</th><th>Company</th><th>Priority</th><th>Enabled</th><th>Last run</th><th>Notes</th></tr></thead>
+        <tbody id="srcRows"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<dialog id="editDlg">
+  <form id="editForm" method="dialog">
+    <h2>Edit signal</h2>
+    <p class="hint">Edits are flagged as admin-edited. The original article title is kept.</p>
+    <label>Headline<input name="headline" required minlength="3" maxlength="200"></label>
+    <label>Summary<textarea name="summary" rows="4" required minlength="10" maxlength="1500"></textarea></label>
+    <label>Why it matters<textarea name="whyItMatters" rows="3" maxlength="1000"></textarea></label>
+    <label>Deep Pebble Take<textarea name="take" rows="3" maxlength="1000"></textarea></label>
+    <div class="row">
+      <label>Company<select name="company"></select></label>
+      <label>Category<select name="category"></select></label>
+      <label>Impact (0-100)<input name="impactScore" type="number" min="0" max="100" required></label>
+    </div>
+    <div class="dlgActions">
+      <button type="button" id="editCancel">Cancel</button>
+      <button class="primary" type="submit" value="save">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="admin.js" type="module"></script>
+</body>
+</html>

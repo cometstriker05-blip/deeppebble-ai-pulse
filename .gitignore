@@ -1,4 +1,9 @@
 .env
+.env.*
+!.env.example
 node_modules/
 dist/
+public/widget/
+coverage/
 *.log
+.DS_Store

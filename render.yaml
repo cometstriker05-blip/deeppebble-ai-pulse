@@ -1,0 +1,72 @@
+# Render Blueprint: Dashboard → New → Blueprint → pick this repo.
+# Creates:
+#   1. ai-pulse-api       web service: public API, widget JS, admin panel
+#   2. ai-pulse-pipeline  cron job: fetch + analyse every 4 hours (UTC)
+# Variables marked sync:false are prompted for on first deploy; enter the
+# same Supabase/Gemini values in both services.
+
+services:
+  - type: web
+    name: ai-pulse-api
+    runtime: node
+    plan: starter # free plan sleeps after 15 min idle → slow first load on the website
+    region: singapore
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: STORE
+        value: supabase
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-flash-latest
+      - key: ALLOWED_ORIGINS
+        value: https://deeppebbletech.in,https://www.deeppebbletech.in
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ADMIN_SESSION_SECRET
+        generateValue: true
+      - key: CRON_SECRET
+        generateValue: true
+      - key: ENABLE_INTERNAL_CRON
+        value: "false"
+
+  - type: cron
+    name: ai-pulse-pipeline
+    runtime: node
+    plan: starter
+    region: singapore
+    schedule: "0 */4 * * *"
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm run job:pipeline
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: STORE
+        value: supabase
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-flash-latest
+      - key: MAX_ANALYSES_PER_RUN
+        value: "40"
+      - key: MIN_RELEVANCE_SCORE
+        value: "65"

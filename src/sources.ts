@@ -1,185 +1,83 @@
 /**
- * AI Pulse — News Sources Configuration
- * Add or disable sources here. No other file needs to change.
+ * News sources. Add, tune or disable sources here; nothing else needs to change.
+ *
+ * priority   1 = official lab/company channel, 2 = trusted press, 3 = research.
+ *            When two sources cover the same story, the lower number wins.
+ * aiFocused  true = every item is AI news, so the keyword pre-filter is skipped.
+ * maxItems   newest N items considered per run (cost control).
+ *
+ * Feed health was last checked on 2026-10-15. Dead/blocked feeds are kept with
+ * enabled:false and a note so they're easy to revisit.
  */
+
+import type { CompanyId } from './domain.js';
+
+export type SourceKind = 'rss' | 'hf-daily-papers';
 
 export interface NewsSource {
   id: string;
   name: string;
   company: CompanyId;
-  feedUrl: string;
-  type: 'rss' | 'atom' | 'api';
+  url: string;
+  kind: SourceKind;
   priority: 1 | 2 | 3;
+  aiFocused: boolean;
+  maxItems: number;
   enabled: boolean;
+  note?: string;
 }
 
-export type CompanyId =
-  | 'openai'
-  | 'google'
-  | 'anthropic'
-  | 'nvidia'
-  | 'meta'
-  | 'microsoft'
-  | 'huggingface'
-  | 'research'
-  | 'other';
-
-// Map from Gemini-returned company name → frontend company id
-export const COMPANY_ID_MAP: Record<string, CompanyId> = {
-  OpenAI: 'openai',
-  Google: 'google',
-  Anthropic: 'anthropic',
-  NVIDIA: 'nvidia',
-  Meta: 'meta',
-  Microsoft: 'microsoft',
-  'Hugging Face': 'huggingface',
-  Research: 'research',
-  Other: 'other',
-};
-
-// Frontend only shows these 6 company orbs — map the rest to 'research' or 'other'
-export const FRONTEND_COMPANY_MAP: Record<CompanyId, string> = {
-  openai: 'openai',
-  google: 'google',
-  anthropic: 'anthropic',
-  nvidia: 'nvidia',
-  meta: 'meta',
-  microsoft: 'other',
-  huggingface: 'research',
-  research: 'research',
-  other: 'other',
-};
-
 export const SOURCES: NewsSource[] = [
-  // ──────────────────────────────────────────────
-  // Priority 1 — Official company blogs / feeds
-  // ──────────────────────────────────────────────
+  // ── Priority 1: official channels ──────────────────────────────────────────
+  { id: 'openai-news', name: 'OpenAI', company: 'openai', url: 'https://openai.com/blog/rss.xml', kind: 'rss', priority: 1, aiFocused: true, maxItems: 10, enabled: true },
+  { id: 'google-deepmind', name: 'Google DeepMind', company: 'google', url: 'https://deepmind.google/blog/rss.xml', kind: 'rss', priority: 1, aiFocused: true, maxItems: 10, enabled: true },
+  { id: 'google-ai-blog', name: 'Google AI Blog', company: 'google', url: 'https://blog.google/technology/ai/rss/', kind: 'rss', priority: 1, aiFocused: true, maxItems: 10, enabled: true },
   {
-    id: 'openai-blog',
-    name: 'OpenAI Blog',
-    company: 'openai',
-    feedUrl: 'https://openai.com/blog/rss.xml',
-    type: 'rss',
-    priority: 1,
-    enabled: true,
+    id: 'anthropic-news', name: 'Anthropic', company: 'anthropic',
+    url: 'https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_news.xml',
+    kind: 'rss', priority: 1, aiFocused: true, maxItems: 10, enabled: true,
+    note: 'Anthropic has no official RSS; community-generated mirror of anthropic.com/news.',
   },
   {
-    id: 'google-deepmind',
-    name: 'Google DeepMind',
-    company: 'google',
-    feedUrl: 'https://deepmind.google/blog/rss.xml',
-    type: 'rss',
-    priority: 1,
-    enabled: true,
+    id: 'anthropic-research', name: 'Anthropic Research', company: 'anthropic',
+    url: 'https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_research.xml',
+    kind: 'rss', priority: 1, aiFocused: true, maxItems: 5, enabled: true,
+    note: 'Community-generated mirror of anthropic.com/research.',
   },
+  { id: 'nvidia-blog', name: 'NVIDIA Blog', company: 'nvidia', url: 'https://blogs.nvidia.com/feed/', kind: 'rss', priority: 1, aiFocused: false, maxItems: 10, enabled: true },
   {
-    id: 'google-ai-blog',
-    name: 'Google AI Blog',
-    company: 'google',
-    feedUrl: 'https://blog.google/technology/ai/rss/',
-    type: 'rss',
-    priority: 1,
-    enabled: true,
+    id: 'meta-ai', name: 'Meta AI', company: 'meta',
+    url: 'https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_meta_ai.xml',
+    kind: 'rss', priority: 1, aiFocused: true, maxItems: 5, enabled: true,
+    note: 'Meta has no official AI blog RSS; community mirror of ai.meta.com/blog.',
   },
+  { id: 'meta-engineering-ml', name: 'Engineering at Meta', company: 'meta', url: 'https://engineering.fb.com/category/ml-applications/feed/', kind: 'rss', priority: 1, aiFocused: true, maxItems: 5, enabled: true },
+  { id: 'meta-newsroom', name: 'Meta Newsroom', company: 'meta', url: 'https://about.fb.com/news/feed/', kind: 'rss', priority: 1, aiFocused: false, maxItems: 10, enabled: true },
+  { id: 'microsoft-source-ai', name: 'Microsoft Source', company: 'microsoft', url: 'https://news.microsoft.com/source/topics/ai/feed/', kind: 'rss', priority: 1, aiFocused: true, maxItems: 10, enabled: true },
+  { id: 'microsoft-blog', name: 'Official Microsoft Blog', company: 'microsoft', url: 'https://blogs.microsoft.com/feed/', kind: 'rss', priority: 1, aiFocused: false, maxItems: 10, enabled: true },
+  { id: 'microsoft-research', name: 'Microsoft Research', company: 'microsoft', url: 'https://www.microsoft.com/en-us/research/feed/', kind: 'rss', priority: 1, aiFocused: false, maxItems: 5, enabled: true },
+  { id: 'huggingface-blog', name: 'Hugging Face', company: 'research', url: 'https://huggingface.co/blog/feed.xml', kind: 'rss', priority: 1, aiFocused: true, maxItems: 8, enabled: true },
+
+  // ── Priority 2: trusted press ──────────────────────────────────────────────
+  { id: 'techcrunch-ai', name: 'TechCrunch', company: 'industry', url: 'https://techcrunch.com/category/artificial-intelligence/feed/', kind: 'rss', priority: 2, aiFocused: true, maxItems: 12, enabled: true },
+  { id: 'verge-ai', name: 'The Verge', company: 'industry', url: 'https://www.theverge.com/rss/ai-artificial-intelligence/index.xml', kind: 'rss', priority: 2, aiFocused: true, maxItems: 10, enabled: true },
+  { id: 'ars-ai', name: 'Ars Technica', company: 'industry', url: 'https://arstechnica.com/ai/feed/', kind: 'rss', priority: 2, aiFocused: true, maxItems: 10, enabled: true },
+  { id: 'wired-ai', name: 'WIRED', company: 'industry', url: 'https://www.wired.com/feed/tag/ai/latest/rss', kind: 'rss', priority: 2, aiFocused: true, maxItems: 8, enabled: true },
+  { id: 'mit-tech-review', name: 'MIT Technology Review', company: 'industry', url: 'https://www.technologyreview.com/feed/', kind: 'rss', priority: 2, aiFocused: false, maxItems: 10, enabled: true },
   {
-    id: 'anthropic-news',
-    name: 'Anthropic News',
-    company: 'anthropic',
-    feedUrl: 'https://www.anthropic.com/news/rss.xml',
-    type: 'rss',
-    priority: 1,
-    enabled: true,
-  },
-  {
-    id: 'nvidia-blog',
-    name: 'NVIDIA AI Blog',
-    company: 'nvidia',
-    feedUrl: 'https://blogs.nvidia.com/feed/',
-    type: 'rss',
-    priority: 1,
-    enabled: true,
-  },
-  {
-    id: 'meta-ai',
-    name: 'Meta AI Blog',
-    company: 'meta',
-    feedUrl: 'https://ai.meta.com/blog/rss/',
-    type: 'rss',
-    priority: 1,
-    enabled: true,
-  },
-  {
-    id: 'microsoft-ai',
-    name: 'Microsoft AI Blog',
-    company: 'microsoft',
-    feedUrl: 'https://blogs.microsoft.com/ai/feed/',
-    type: 'rss',
-    priority: 1,
-    enabled: true,
-  },
-  {
-    id: 'huggingface-blog',
-    name: 'Hugging Face Blog',
-    company: 'huggingface',
-    feedUrl: 'https://huggingface.co/blog/feed.xml',
-    type: 'rss',
-    priority: 1,
-    enabled: true,
+    id: 'venturebeat-ai', name: 'VentureBeat', company: 'industry', url: 'https://venturebeat.com/category/ai/feed/',
+    kind: 'rss', priority: 2, aiFocused: true, maxItems: 10, enabled: false,
+    note: 'Returns HTTP 429 to automated clients (checked 2026-10-15).',
   },
 
-  // ──────────────────────────────────────────────
-  // Priority 2 — Trusted AI/Tech publications
-  // ──────────────────────────────────────────────
+  // ── Priority 3: research ───────────────────────────────────────────────────
   {
-    id: 'techcrunch-ai',
-    name: 'TechCrunch AI',
-    company: 'other',
-    feedUrl: 'https://techcrunch.com/category/artificial-intelligence/feed/',
-    type: 'rss',
-    priority: 2,
-    enabled: true,
-  },
-  {
-    id: 'venturebeat-ai',
-    name: 'VentureBeat AI',
-    company: 'other',
-    feedUrl: 'https://venturebeat.com/category/ai/feed/',
-    type: 'rss',
-    priority: 2,
-    enabled: true,
-  },
-  {
-    id: 'mit-tech-review',
-    name: 'MIT Technology Review',
-    company: 'research',
-    feedUrl: 'https://www.technologyreview.com/feed/',
-    type: 'rss',
-    priority: 2,
-    enabled: true,
-  },
-
-  // ──────────────────────────────────────────────
-  // Priority 3 — Research feeds
-  // ──────────────────────────────────────────────
-  {
-    id: 'arxiv-ai',
-    name: 'arXiv AI',
-    company: 'research',
-    feedUrl: 'https://rss.arxiv.org/rss/cs.AI',
-    type: 'rss',
-    priority: 3,
-    enabled: true,
-  },
-  {
-    id: 'arxiv-ml',
-    name: 'arXiv Machine Learning',
-    company: 'research',
-    feedUrl: 'https://rss.arxiv.org/rss/cs.LG',
-    type: 'rss',
-    priority: 3,
-    enabled: true,
+    id: 'hf-daily-papers', name: 'Hugging Face Daily Papers', company: 'research',
+    url: 'https://huggingface.co/api/daily_papers?limit=50',
+    kind: 'hf-daily-papers', priority: 3, aiFocused: true, maxItems: 6, enabled: true,
+    note: 'Community-curated arXiv papers; we take the most upvoted. Replaces raw arXiv (1,300+ items/day).',
   },
 ];
 
-export const enabledSources = (): NewsSource[] =>
-  SOURCES.filter((s) => s.enabled);
+export const enabledSources = (sources: NewsSource[] = SOURCES): NewsSource[] =>
+  sources.filter((s) => s.enabled);
