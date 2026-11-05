@@ -5,7 +5,7 @@ A live radar of what's moving in AI, built for **deeppebbletech.in**.
 Every 4 hours an agent reads official AI-lab channels, trusted tech press and trending research. It merges duplicate coverage, then has Gemini write a short signal for each story: headline, summary, why it matters, a *Deeppebbletech Take*, an impact score and the affected audiences. The site shows these as an animated radar of 8 company orbs. Each orb opens a drawer with the full story.
 
 ```
- RSS / JSON feeds ─► keyword pre-filter ─► skip already-seen ─► de-duplicate ─► Gemini analysis ─► relevance gate ─► Supabase
+ RSS / JSON feeds ─► keyword pre-filter ─► skip already-seen ─► de-duplicate ─► Gemini analysis ─► relevance gate ─► Postgres
    (19 sources)       (general feeds)       (processed_articles)   (vs batch +       (JSON schema,       (score ≥ 65)
                                                                     last 4 days)      validated)
                                                                                                              │
@@ -18,14 +18,13 @@ Every 4 hours an agent reads official AI-lab channels, trusted tech press and tr
 | Path | What it is |
 |---|---|
 | `src/ingest/` | Fetcher (RSS + Hugging Face papers), keyword filter, de-duplication, Gemini analyzer, pipeline |
-| `src/store/` | Storage interface with a Supabase implementation and an in-memory one for dev and tests |
+| `src/store/` | Storage interface: Postgres (self-applying schema in `schema.ts`) and in-memory for dev/tests |
 | `src/api/` | Express app: public API, admin API, internal trigger, static assets |
 | `src/sources.ts` | **The list of news sources.** Add, disable or tune sources here |
 | `src/domain.ts` | Companies, categories and API types (shared with the widget) |
 | `widget/src/` | The embeddable radar widget, compiled to `public/widget/ai-pulse.js` |
 | `public/admin/` | Admin panel at `/admin` |
 | `integrations/nextjs/` | Drop-in `<AIPulse />` component for the Next.js site |
-| `supabase/migrations/` | Database schema |
 | `render.yaml` | One-click Render deploy (web service + 4-hourly cron job) |
 
 ## Run it locally (no accounts needed)
@@ -46,18 +45,18 @@ npm test                  # unit + API tests
 npm run typecheck
 ```
 
-## Deploy (Render free plan + Supabase + GitHub Actions)
+## Deploy (Render free plan + Neon Postgres + GitHub Actions)
 
-Current production setup: the AI Pulse tables (`ai_pulse_*`) live in the **LEW** Supabase project, the API runs on a **free Render** web service, and **GitHub Actions** triggers the pipeline every 4 hours.
+Current production setup: the data lives in a dedicated free **Neon** Postgres database, the API runs on a **free Render** web service, and **GitHub Actions** triggers the pipeline every 4 hours.
 
-1. **Database.** In the Supabase SQL Editor, run [supabase/migrations/001_init.sql](supabase/migrations/001_init.sql). It's safe to re-run, and every object is prefixed `ai_pulse_`.
-2. **Render.** Go to New → Blueprint, pick this repo, and enter `SUPABASE_SERVICE_ROLE_KEY` (a Supabase *secret* key), `GEMINI_API_KEY` and `ADMIN_PASSWORD` (12+ chars). `CRON_SECRET` and `ADMIN_SESSION_SECRET` are generated automatically.
+1. **Database.** Create a free project at neon.tech and copy its connection string. You don't need to run any SQL: AI Pulse creates its own tables at startup and recreates them if they're ever dropped. The schema lives in [src/store/schema.ts](src/store/schema.ts).
+2. **Render.** Go to New → Blueprint, pick this repo, and enter `DATABASE_URL`, `GEMINI_API_KEY` and `ADMIN_PASSWORD` (12+ chars). `CRON_SECRET` and `ADMIN_SESSION_SECRET` are generated automatically.
 3. **GitHub Actions.** Go to repo → Settings → Secrets and variables → Actions:
    - Secret `CRON_SECRET`: copy it from Render → ai-pulse-api → Environment.
    - Variable `AI_PULSE_URL`: `https://<service>.onrender.com`.
 
    Then open Actions → **AI Pulse pipeline** → Run workflow to fill the database the first time.
-4. Open `https://<service>.onrender.com/admin`, sign in and click **Check AI model**.
+4. Open `https://<service>.onrender.com/admin`, sign in and click **Check AI model**. `/health/ready` confirms that the database and tables are reachable.
 
 **Gemini keys.** Google Cloud keys (starting `AQ.`) are sent to Vertex AI automatically. AI Studio keys (`AIza…`) use the Gemini API. You can override this with `GEMINI_BACKEND`.
 

@@ -33,9 +33,9 @@ const schema = z.object({
   PUBLIC_BASE_URL: z.string().optional(),
   ALLOWED_ORIGINS: csv,
 
-  STORE: z.enum(['supabase', 'memory']).optional(),
-  SUPABASE_URL: z.string().optional(),
-  SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
+  STORE: z.enum(['postgres', 'memory']).optional(),
+  /** Postgres connection string, e.g. from Neon: postgresql://user:pass@host/db?sslmode=require */
+  DATABASE_URL: z.string().optional(),
   SEED_SAMPLE_DATA: bool,
 
   GEMINI_API_KEY: z.string().optional(),
@@ -59,7 +59,7 @@ const schema = z.object({
 });
 
 export type Config = z.infer<typeof schema> & {
-  store: 'supabase' | 'memory';
+  store: 'postgres' | 'memory';
   isProd: boolean;
 };
 
@@ -77,15 +77,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, role: 'web' | '
   }
   const c = parsed.data;
   const isProd = c.NODE_ENV === 'production';
-  const hasSupabase = Boolean(c.SUPABASE_URL && c.SUPABASE_SERVICE_ROLE_KEY);
-  const store = c.STORE ?? (hasSupabase ? 'supabase' : 'memory');
+  const hasDb = Boolean(c.DATABASE_URL);
+  const store = c.STORE ?? (hasDb ? 'postgres' : 'memory');
 
   const problems: string[] = [];
-  if (store === 'supabase' && !hasSupabase) {
-    problems.push('STORE=supabase requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY');
+  if (store === 'postgres' && !hasDb) {
+    problems.push('STORE=postgres requires DATABASE_URL');
   }
   if (isProd) {
-    if (store !== 'supabase') problems.push('production requires STORE=supabase');
+    if (store !== 'postgres') problems.push('production requires a database (set DATABASE_URL)');
     if (!c.GEMINI_API_KEY) problems.push('production requires GEMINI_API_KEY');
   }
   if (isProd && role === 'web') {

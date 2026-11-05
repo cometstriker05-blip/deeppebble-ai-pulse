@@ -83,24 +83,24 @@ describe('admin tokens', () => {
 });
 
 describe('config', () => {
-  it('defaults to the memory store without Supabase in development', () => {
+  it('defaults to the memory store without a database in development', () => {
     expect(loadConfig({ NODE_ENV: 'development' }).store).toBe('memory');
   });
   it('refuses an insecure production config', () => {
     expect(() => loadConfig({ NODE_ENV: 'production' })).toThrow(/GEMINI_API_KEY|STORE/);
   });
   it('only needs storage + model for the pipeline job role', () => {
-    const env = { NODE_ENV: 'production', SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k', GEMINI_API_KEY: 'g' };
-    expect(loadConfig(env, 'job').store).toBe('supabase');
+    const env = { NODE_ENV: 'production', DATABASE_URL: 'postgresql://u:p@db.example/x', GEMINI_API_KEY: 'g' };
+    expect(loadConfig(env, 'job').store).toBe('postgres');
     expect(() => loadConfig(env, 'web')).toThrow(/CRON_SECRET/);
   });
   it('accepts a complete production config', () => {
     const c = loadConfig({
-      NODE_ENV: 'production', SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k', GEMINI_API_KEY: 'g',
+      NODE_ENV: 'production', DATABASE_URL: 'postgresql://u:p@db.example/x', GEMINI_API_KEY: 'g',
       CRON_SECRET: 'c'.repeat(30), ADMIN_PASSWORD: 'p'.repeat(14), ADMIN_SESSION_SECRET: 's'.repeat(40),
       ALLOWED_ORIGINS: 'https://deeppebbletech.in/, https://www.deeppebbletech.in',
     });
-    expect(c.store).toBe('supabase');
+    expect(c.store).toBe('postgres');
     expect(c.ALLOWED_ORIGINS).toEqual(['https://deeppebbletech.in', 'https://www.deeppebbletech.in']);
   });
 });

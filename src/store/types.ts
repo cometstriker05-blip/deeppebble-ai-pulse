@@ -53,7 +53,7 @@ export interface RecentStory {
 }
 
 export interface Store {
-  readonly kind: 'supabase' | 'memory';
+  readonly kind: 'postgres' | 'memory';
 
   listSignals(q: SignalQuery): Promise<{ items: Signal[]; total: number }>;
   getSignal(id: string): Promise<Signal | null>;

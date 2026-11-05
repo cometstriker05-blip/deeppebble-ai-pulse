@@ -1,6 +1,6 @@
 /**
  * Sample signals for local development (STORE=memory, SEED_SAMPLE_DATA=true).
- * Clearly fictional; never used with Supabase.
+ * Clearly fictional; never used with a real database.
  */
 
 import { importanceFromImpact, MAJOR_IMPACT_THRESHOLD, type Audience, type Category, type CompanyId } from '../domain.js';

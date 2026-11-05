@@ -1,5 +1,5 @@
 /**
- * In-memory Store. For local development without Supabase and for tests.
+ * In-memory Store. For local development without a database and for tests.
  * Data disappears when the process exits.
  */
 
