@@ -227,8 +227,11 @@ export class SupabaseStore implements Store {
     return (data ?? []).map(toRun);
   }
 
+  /** Readiness: every table must exist. (HEAD requests swallow "table not found", so use real selects.) */
   async ping() {
-    const { error } = await this.db.from(T.runs).select('id', { head: true, count: 'exact' }).limit(1);
-    if (error) fail('Supabase ping', error);
+    for (const table of Object.values(T)) {
+      const { error } = await this.db.from(table).select('*').limit(1);
+      if (error) fail(`Supabase ping (${table})`, error);
+    }
   }
 }
