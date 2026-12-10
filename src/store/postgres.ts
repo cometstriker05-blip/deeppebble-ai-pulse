@@ -77,7 +77,9 @@ export class PostgresStore implements Store {
 
   constructor(connectionString: string) {
     this.pool = new pg.Pool({
-      connectionString,
+      // pg already treats require/prefer/verify-ca as verify-full; say so explicitly
+      // so behaviour stays strict when pg v9 adopts libpq semantics (and to silence its warning).
+      connectionString: connectionString.replace(/([?&]sslmode=)(require|prefer|verify-ca)\b/, '$1verify-full'),
       max: 5,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 20_000, // serverless Postgres (Neon) may need a moment to wake
