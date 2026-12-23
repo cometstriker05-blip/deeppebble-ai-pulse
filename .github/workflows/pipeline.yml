@@ -1,9 +1,13 @@
-# Runs the AI Pulse pipeline every 4 hours by calling the backend's internal trigger.
-# Free alternative to a Render cron job; also wakes a sleeping free Render instance.
+# Runs the AI Pulse pipeline every 4 hours, directly on GitHub's runner:
+# read the feeds, analyse with Gemini, save to Postgres. Render isn't involved,
+# so its sleeping free instance and bot checks can't block an update.
 #
-# One-time setup (GitHub repo → Settings → Secrets and variables → Actions):
-#   Secret   CRON_SECRET   = the CRON_SECRET value from the Render service's Environment tab
-#   Variable AI_PULSE_URL  = https://<your-service>.onrender.com   (no trailing slash)
+# One-time setup (GitHub repo → Settings → Secrets and variables → Actions → Secrets):
+#   DATABASE_URL    the AI Pulse Postgres (Neon) connection string
+#   GEMINI_API_KEY  the same key the Render service uses
+#
+# Until both exist, it falls back to the old way: asking the Render service to run
+# the pipeline (secret CRON_SECRET + variable AI_PULSE_URL).
 #
 # Run it manually any time: Actions → "AI Pulse pipeline" → Run workflow.
 
@@ -14,6 +18,9 @@ on:
     - cron: '7 */4 * * *' # every 4h at :07 UTC (GitHub delays on-the-hour jobs)
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ai-pulse-pipeline
   cancel-in-progress: false
@@ -23,23 +30,61 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Wake the service
+      - name: Choose how to run
+        id: mode
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          for i in $(seq 1 12); do
-            if curl -fsS --max-time 30 "${{ vars.AI_PULSE_URL }}/health"; then echo; exit 0; fi
-            echo "waiting for service to wake ($i)…"; sleep 10
-          done
-          echo "Service did not wake up" >&2; exit 1
+          if [ -n "$DATABASE_URL" ] && [ -n "$GEMINI_API_KEY" ]; then
+            echo "direct=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "direct=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::DATABASE_URL or GEMINI_API_KEY secret is missing; running through Render instead."
+          fi
+
+      # ── direct: no Render ──────────────────────────────────────────────────
+      - if: steps.mode.outputs.direct == 'true'
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - if: steps.mode.outputs.direct == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        if: steps.mode.outputs.direct == 'true'
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Run pipeline
+        if: steps.mode.outputs.direct == 'true'
+        env:
+          NODE_ENV: production
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: npm run pipeline:once
+
+      # ── fallback: through Render ───────────────────────────────────────────
+      - name: Run pipeline through Render
+        if: steps.mode.outputs.direct == 'false'
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          URL: ${{ vars.AI_PULSE_URL }}
         run: |
+          awake=false
+          for i in $(seq 1 12); do
+            if curl -fsS --max-time 30 "$URL/health"; then echo; awake=true; break; fi
+            echo "waiting for service to wake ($i)…"; sleep 10
+          done
+          if [ "$awake" != "true" ]; then echo "Service did not wake up" >&2; exit 1; fi
+
           status=$(curl -sS --max-time 900 -o result.json -w '%{http_code}' -X POST \
-            -H "Authorization: Bearer $CRON_SECRET" \
-            "${{ vars.AI_PULSE_URL }}/api/internal/run?wait=true")
+            -H "Authorization: Bearer $CRON_SECRET" "$URL/api/internal/run?wait=true")
           echo "HTTP $status"
-          cat result.json | head -c 4000; echo
+          head -c 4000 result.json; echo
           # 409 = a run is already in progress, which is fine
           if [ "$status" != "200" ] && [ "$status" != "409" ]; then exit 1; fi
           if grep -q '"status":"failed"' result.json; then exit 1; fi

@@ -47,13 +47,14 @@ npm run typecheck
 
 ## Deploy (Render free plan + Neon Postgres + GitHub Actions)
 
-Current production setup: the data lives in a dedicated free **Neon** Postgres database, the API runs on a **free Render** web service, and **GitHub Actions** triggers the pipeline every 4 hours.
+Current production setup: the data lives in a dedicated free **Neon** Postgres database, the API runs on a **free Render** web service, and **GitHub Actions** runs the pipeline itself every 4 hours, without going through Render.
 
 1. **Database.** Create a free project at neon.tech and copy its connection string. You don't need to run any SQL: AI Pulse creates its own tables at startup and recreates them if they're ever dropped. The schema lives in [src/store/schema.ts](src/store/schema.ts).
 2. **Render.** Go to New → Blueprint, pick this repo, and enter `DATABASE_URL`, `GEMINI_API_KEY` and `ADMIN_PASSWORD` (12+ chars). `CRON_SECRET` and `ADMIN_SESSION_SECRET` are generated automatically.
 3. **GitHub Actions.** Go to repo → Settings → Secrets and variables → Actions:
-   - Secret `CRON_SECRET`: copy it from Render → ai-pulse-api → Environment.
-   - Variable `AI_PULSE_URL`: `https://<service>.onrender.com`.
+   - Secret `DATABASE_URL`: the same Neon connection string.
+   - Secret `GEMINI_API_KEY`: the same Gemini key.
+   - Optional fallback, used only while either of those is missing: secret `CRON_SECRET` (Render → ai-pulse-api → Environment) and variable `AI_PULSE_URL` (`https://<service>.onrender.com`).
 
    Then open Actions → **AI Pulse pipeline** → Run workflow to fill the database the first time.
 4. Open `https://<service>.onrender.com/admin`, sign in and click **Check AI model**. `/health/ready` confirms that the database and tables are reachable.
@@ -112,7 +113,7 @@ Sessions are 12-hour signed tokens. Login is rate-limited.
 
 ## Scheduling options
 
-- **GitHub Actions** (current): `.github/workflows/pipeline.yml` runs every 4 hours and can also be run manually.
+- **GitHub Actions** (current): `.github/workflows/pipeline.yml` runs the pipeline on GitHub's runner every 4 hours and can also be run manually.
 - **External scheduler** (cron-job.org etc.): `POST /api/internal/run` with `Authorization: Bearer $CRON_SECRET`. Add `?wait=true` to wait for the result.
 - **Render cron job** (paid plans): `npm run job:pipeline`.
 - **In-process**: `ENABLE_INTERNAL_CRON=true`. Use this only on an always-on, single, paid instance.

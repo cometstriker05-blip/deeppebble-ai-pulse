@@ -1,5 +1,5 @@
 /**
- * One-shot pipeline run. Used by the Render cron job and for manual runs:
+ * One-shot pipeline run. Used by GitHub Actions, the Render cron job and manual runs:
  *   npm run pipeline:once        (dev, TypeScript)
  *   npm run job:pipeline         (production, built JS)
  * Exit codes: 0 ok/partial/skipped, 1 failed.
@@ -13,7 +13,7 @@ import { log } from '../logger.js';
 async function main() {
   const config = loadConfig(process.env, 'job');
   const ctx = await createContext(config);
-  const outcome = await ctx.runPipeline(process.env.RENDER ? 'cron' : 'cli');
+  const outcome = await ctx.runPipeline(process.env.RENDER || process.env.GITHUB_ACTIONS ? 'cron' : 'cli');
 
   if (!outcome.started) {
     log.info('nothing to do: another run is in progress');
