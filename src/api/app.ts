@@ -26,10 +26,8 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
-import {
-  BREAKING_IMPACT_THRESHOLD, BREAKING_WINDOW_HOURS, CATEGORIES, COMPANIES, COMPANY_IDS, NOTABLE_IMPACT_THRESHOLD,
-  pulseStatus, toPublicSignal, type PulseResponse,
-} from '../domain.js';
+import { CATEGORIES, COMPANIES, COMPANY_IDS, toPublicSignal } from '../domain.js';
+import { buildPulse } from './pulse.js';
 import type { AppContext } from '../context.js';
 import { GeminiAnalyzer } from '../ingest/analyzer.js';
 import { SOURCES } from '../sources.js';
@@ -166,44 +164,7 @@ export function createApp(ctx: AppContext) {
 
   v1.get('/pulse', ah(async (req, res) => {
     const { hours } = parse(z.object({ hours: z.coerce.number().int().min(1).max(168).default(24) }), req.query);
-    const body = await cache.get(`pulse:${hours}`, async (): Promise<PulseResponse> => {
-      let window = hours;
-      const minImpact = config.MIN_PUBLIC_IMPACT;
-      let { items } = await store.listSignals({ sinceHours: window, limit: 200, sort: 'recent', minImpact });
-      let extended = false;
-      // Never show an empty radar: fall back to a wider window on quiet days
-      if (items.length === 0 && window < 72) {
-        window = 72;
-        extended = true;
-        ({ items } = await store.listSignals({ sinceHours: window, limit: 200, sort: 'recent', minImpact }));
-      }
-      const lastRun = (await store.listRuns(10)).find((r) => r.status === 'succeeded' || r.status === 'partial');
-      const breakingSince = Date.now() - BREAKING_WINDOW_HOURS * 3_600_000;
-      const companies = COMPANIES.map((c) => {
-        const mine = items.filter((s) => s.company === c.id);
-        return {
-          id: c.id,
-          label: c.label,
-          count: mine.length,
-          maxImpact: mine.reduce((m, s) => Math.max(m, s.impactScore), 0),
-          latestHeadline: mine[0]?.headline ?? null,
-        };
-      });
-      return {
-        generatedAt: new Date().toISOString(),
-        lastUpdatedAt: lastRun?.finishedAt ?? null,
-        window: { hours: window, from: new Date(Date.now() - window * 3_600_000).toISOString(), extended },
-        status: pulseStatus(items.filter((s) => s.impactScore >= NOTABLE_IMPACT_THRESHOLD).length, window),
-        breaking: items.some((s) => s.impactScore >= BREAKING_IMPACT_THRESHOLD && Date.parse(s.publishedAt) >= breakingSince),
-        totals: {
-          signals: items.length,
-          major: items.filter((s) => s.isMajor).length,
-          highestImpact: items.reduce((m, s) => Math.max(m, s.impactScore), 0),
-        },
-        companies,
-        signals: items.map(toPublicSignal),
-      };
-    });
+    const body = await cache.get(`pulse:${hours}`, () => buildPulse(store, config.MIN_PUBLIC_IMPACT, hours));
     publicCache(res);
     res.json(body);
   }));

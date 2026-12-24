@@ -113,7 +113,7 @@ Sessions are 12-hour signed tokens. Login is rate-limited.
 
 ## Scheduling options
 
-- **GitHub Actions** (current): `.github/workflows/pipeline.yml` runs the pipeline on GitHub's runner every 4 hours and can also be run manually.
+- **GitHub Actions** (current): `.github/workflows/pipeline.yml` runs the pipeline on GitHub's runner every 4 hours and can also be run manually. After each run it saves the public response as pulse.json on the data branch, which the website reads.
 - **External scheduler** (cron-job.org etc.): `POST /api/internal/run` with `Authorization: Bearer $CRON_SECRET`. Add `?wait=true` to wait for the result.
 - **Render cron job** (paid plans): `npm run job:pipeline`.
 - **In-process**: `ENABLE_INTERNAL_CRON=true`. Use this only on an always-on, single, paid instance.

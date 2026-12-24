@@ -2,10 +2,13 @@
  * One-shot pipeline run. Used by GitHub Actions, the Render cron job and manual runs:
  *   npm run pipeline:once        (dev, TypeScript)
  *   npm run job:pipeline         (production, built JS)
+ * Set PULSE_FILE to also save the public news response (GET /api/v1/pulse) to that path.
  * Exit codes: 0 ok/partial/skipped, 1 failed.
  */
 
 import 'dotenv/config';
+import fs from 'node:fs';
+import { buildPulse } from '../api/pulse.js';
 import { loadConfig } from '../config.js';
 import { createContext } from '../context.js';
 import { log } from '../logger.js';
@@ -44,7 +47,11 @@ async function main() {
     for (const f of failed) console.log(`  - ${f.name}: ${f.error}`);
   }
   console.log('─────────────────────────────────────────────\n');
-  return outcome.status === 'failed' ? 1 : 0;
+  if (outcome.status === 'failed') return 1;
+  if (process.env.PULSE_FILE) {
+    fs.writeFileSync(process.env.PULSE_FILE, JSON.stringify(await buildPulse(ctx.store, config.MIN_PUBLIC_IMPACT)));
+  }
+  return 0;
 }
 
 main()

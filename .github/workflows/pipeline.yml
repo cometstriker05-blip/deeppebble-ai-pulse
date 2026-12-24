@@ -9,6 +9,9 @@
 # Until both exist, it falls back to the old way: asking the Render service to run
 # the pipeline (secret CRON_SECRET + variable AI_PULSE_URL).
 #
+# After each run the finished news is saved as pulse.json on the "data" branch. The
+# website reads that file, so visitors never have to wait for Render to wake up.
+#
 # Run it manually any time: Actions → "AI Pulse pipeline" → Run workflow.
 
 name: AI Pulse pipeline
@@ -19,7 +22,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # to save pulse.json on the data branch
 
 concurrency:
   group: ai-pulse-pipeline
@@ -28,7 +31,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - name: Choose how to run
         id: mode
@@ -65,6 +68,7 @@ jobs:
           NODE_ENV: production
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PULSE_FILE: ${{ runner.temp }}/pulse.json
         run: npm run pipeline:once
 
       # ── fallback: through Render ───────────────────────────────────────────
@@ -73,11 +77,13 @@ jobs:
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           URL: ${{ vars.AI_PULSE_URL }}
+          PULSE_FILE: ${{ runner.temp }}/pulse.json
         run: |
           awake=false
-          for i in $(seq 1 12); do
-            if curl -fsS --max-time 30 "$URL/health"; then echo; awake=true; break; fi
-            echo "waiting for service to wake ($i)…"; sleep 10
+          # Render limits how often a sleeping service may be woken (HTTP 429), so wait longer each time
+          for pause in 10 20 40 60 120 180 240 0; do
+            if curl -fsS --max-time 60 "$URL/health"; then echo; awake=true; break; fi
+            echo "not awake yet, next try in ${pause}s"; sleep "$pause"
           done
           if [ "$awake" != "true" ]; then echo "Service did not wake up" >&2; exit 1; fi
 
@@ -88,3 +94,21 @@ jobs:
           # 409 = a run is already in progress, which is fine
           if [ "$status" != "200" ] && [ "$status" != "409" ]; then exit 1; fi
           if grep -q '"status":"failed"' result.json; then exit 1; fi
+          curl -fsS --max-time 60 --retry 3 --retry-delay 10 "$URL/api/v1/pulse?hours=24" -o "$PULSE_FILE"
+
+      # ── both ways end here ───────────────────────────────────────────────
+      # The branch holds one commit that is replaced each time, so it never grows.
+      - name: Save the news for the website
+        env:
+          PULSE_FILE: ${{ runner.temp }}/pulse.json
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f "$PULSE_FILE" ]; then echo "no new file (another run is in progress)"; exit 0; fi
+          node -e 'const p = JSON.parse(require("fs").readFileSync(process.env.PULSE_FILE, "utf8")); if (!Array.isArray(p.signals) || !Array.isArray(p.companies) || !p.lastUpdatedAt) throw new Error("unexpected news file")'
+          dir=$(mktemp -d); cp "$PULSE_FILE" "$dir/pulse.json"; cd "$dir"
+          git init -q -b data
+          git add pulse.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "News update $(date -u +'%Y-%m-%d %H:%M') UTC"
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" data
+          node -e 'const p = require("./pulse.json"); console.log(`Saved ${p.totals.signals} stories, last updated ${p.lastUpdatedAt}`)'
